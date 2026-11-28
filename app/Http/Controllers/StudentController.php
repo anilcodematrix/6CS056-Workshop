@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Student\StoreStudentRequest;
+use App\Http\Requests\Student\UpdateStudentRequest;
 use App\Models\Student;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class StudentController extends Controller
 {
@@ -22,9 +22,9 @@ class StudentController extends Controller
         return view('student.create');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreStudentRequest $request): RedirectResponse
     {
-        $student = Student::create($request->validate($this->rules()));
+        $student = Student::create($request->validated());
 
         return redirect()
             ->route('students.index')
@@ -41,9 +41,9 @@ class StudentController extends Controller
         return view('student.edit', ['student' => $student]);
     }
 
-    public function update(Request $request, Student $student): RedirectResponse
+    public function update(UpdateStudentRequest $request, Student $student): RedirectResponse
     {
-        $student->update($request->validate($this->rules($student)));
+        $student->update($request->validated());
 
         return redirect()
             ->route('students.show', $student)
@@ -57,19 +57,5 @@ class StudentController extends Controller
         return redirect()
             ->route('students.index')
             ->with('success', 'Student deleted successfully!');
-    }
-
-    private function rules(?Student $student = null): array
-    {
-        return [
-            'name' => 'required|string|max:255',
-            'email' => [
-                'required', 'email', 'max:255',
-                Rule::unique('students')->ignore($student?->id),
-            ],
-            'phone' => 'required|string|max:20',
-            'address' => 'nullable|string|max:500',
-            'date_of_birth' => 'nullable|date',
-        ];
     }
 }

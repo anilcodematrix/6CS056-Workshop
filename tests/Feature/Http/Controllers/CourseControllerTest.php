@@ -26,9 +26,9 @@ class CourseControllerTest extends TestCase
         $response->assertOk()
             ->assertSee('Laravel Basics')
             ->assertSee('8 weeks')
-            ->assertSee('1,500.50')
-            ->assertSee('<td>No</td>', false);
-        $this->assertMatchesRegularExpression('#/courses"\s+class="active"#', $response->getContent());
+            ->assertSee('1,500.50');
+        $this->assertMatchesRegularExpression('#<span[^>]*>No</span>#', $response->getContent());
+        $this->assertMatchesRegularExpression('#/courses"\s+class="[^"]*"\s+aria-current="page"#', $response->getContent());
     }
 
     public function test_index_lists_only_the_logged_in_users_courses(): void
@@ -42,7 +42,7 @@ class CourseControllerTest extends TestCase
         $response->assertOk()
             ->assertSee('My Course')
             ->assertDontSee('Someone Elses Course')
-            ->assertDontSee('<th>Owner</th>', false);
+            ->assertDontSee('Owner</th>', false);
     }
 
     public function test_admin_index_lists_every_users_courses_with_their_owner(): void
@@ -54,9 +54,9 @@ class CourseControllerTest extends TestCase
         $response = $this->actingAs($admin)->get(route('courses.index'));
 
         $response->assertOk()
-            ->assertSee('<th>Owner</th>', false)
-            ->assertSeeInOrder(['Bina Course', '<td>Bina</td>'], false)
-            ->assertSeeInOrder(['Chandra Course', '<td>Chandra</td>'], false);
+            ->assertSee('Owner</th>', false)
+            ->assertSeeInOrder(['Bina Course', '>Bina</td>'], false)
+            ->assertSeeInOrder(['Chandra Course', '>Chandra</td>'], false);
     }
 
     public function test_index_shows_empty_message_when_user_has_no_courses(): void
@@ -217,10 +217,10 @@ class CourseControllerTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Laravel Basics')
-            ->assertSee('<strong>Owner:</strong> Asha Rai', false)
-            ->assertSee('2,000.00')
-            ->assertSee('<strong>Difficulty:</strong> Hard', false)
-            ->assertSee('<strong>Active:</strong> Yes', false);
+            ->assertSee('2,000.00');
+        $this->assertMatchesRegularExpression('#<dt[^>]*>Owner</dt>\s*<dd[^>]*>Asha Rai</dd>#', $response->getContent());
+        $this->assertMatchesRegularExpression('#<dt[^>]*>Difficulty</dt>\s*<dd[^>]*>Hard</dd>#', $response->getContent());
+        $this->assertMatchesRegularExpression('#<dt[^>]*>Active</dt>\s*<dd[^>]*>Yes</dd>#', $response->getContent());
     }
 
     public function test_show_returns_404_for_missing_course(): void

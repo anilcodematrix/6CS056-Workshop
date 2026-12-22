@@ -24,15 +24,15 @@ class StudentControllerTest extends TestCase
 
         $response->assertOk()
             ->assertSee('<title>Students | Training Institute</title>', false)
-            ->assertSee('<nav class="navbar">', false)
-            ->assertSee('<footer class="footer">', false)
+            ->assertSee('aria-label="Main navigation"', false)
+            ->assertSee('Training Institute Management System')
             ->assertSee('<input type="search" id="student-search"', false)
-            ->assertSee('<button type="button" id="student-previous" class="btn" disabled>', false)
-            ->assertSee('<button type="button" id="student-next" class="btn">', false)
+            ->assertSee('<button type="button" id="student-previous" disabled', false)
             ->assertDontSee('Asha Rai');
         $this->assertMatchesRegularExpression('#<tbody id="student-table-body">\s*</tbody>#', $response->getContent());
-        $this->assertMatchesRegularExpression('#/students"\s+class="active"#', $response->getContent());
-        $this->assertMatchesRegularExpression('#/courses"\s+class=""#', $response->getContent());
+        $this->assertMatchesRegularExpression('#<button type="button" id="student-next"\s+class="[^"]*"\s*>#', $response->getContent());
+        $this->assertMatchesRegularExpression('#/students"\s+class="[^"]*"\s+aria-current="page"#', $response->getContent());
+        $this->assertMatchesRegularExpression('#/courses"\s+class="[^"]*"\s*>#', $response->getContent());
     }
 
     public function test_index_does_not_query_the_students_table(): void
@@ -199,7 +199,7 @@ class StudentControllerTest extends TestCase
         $response = $this->withSession(['success' => 'Student saved!'])->get(route('students.index'));
 
         $response->assertOk()
-            ->assertSee('<div class="alert alert-success">', false)
+            ->assertSee('role="alert"', false)
             ->assertSee('Student saved!');
     }
 
@@ -270,8 +270,8 @@ class StudentControllerTest extends TestCase
         $response = $this->get(route('students.show', $student));
 
         $response->assertOk()
-            ->assertSee('15 May 2000')
-            ->assertSee('<strong>Age:</strong> 26', false);
+            ->assertSee('15 May 2000');
+        $this->assertMatchesRegularExpression('#<dt[^>]*>Age</dt>\s*<dd[^>]*>26</dd>#', $response->getContent());
     }
 
     public function test_show_displays_fallback_when_date_of_birth_is_missing(): void

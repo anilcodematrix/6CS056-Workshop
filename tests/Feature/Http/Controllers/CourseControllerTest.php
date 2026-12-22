@@ -68,6 +68,78 @@ class CourseControllerTest extends TestCase
         $response->assertOk()->assertSee('No courses found.');
     }
 
+    public function test_index_renders_search_box_and_results_body_for_fetch(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->get(route('courses.index'));
+
+        $response->assertOk()
+            ->assertSee('<input type="search" id="course-search"', false)
+            ->assertSee('<tbody id="course-results">', false)
+            ->assertSee('<meta name="csrf-token"', false);
+    }
+
+    public function test_search_returns_only_the_users_own_courses_matching_the_term(): void
+    {
+        $user = User::factory()->create();
+        Course::factory()->for($user)->create(['name' => 'Laravel Basics']);
+        Course::factory()->for($user)->create(['name' => 'PHP Fundamentals']);
+        Course::factory()->create(['name' => 'Laravel Advanced']);
+
+        $response = $this->actingAs($user)->getJson(route('courses.search', ['search' => 'laravel']));
+
+        $response->assertOk()
+            ->assertJsonCount(1, 'courses')
+            ->assertJsonPath('courses.0.name', 'Laravel Basics');
+    }
+
+    public function test_admin_search_returns_matching_courses_of_every_user_with_their_owner(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Course::factory()->for(User::factory()->create(['name' => 'Bina']))->create(['name' => 'Laravel Basics']);
+        Course::factory()->for(User::factory()->create(['name' => 'Chandra']))->create(['name' => 'Laravel Advanced']);
+        Course::factory()->create(['name' => 'PHP Fundamentals']);
+
+        $response = $this->actingAs($admin)->getJson(route('courses.search', ['search' => 'laravel']));
+
+        $response->assertOk()->assertJsonCount(2, 'courses');
+        $this->assertSame(
+            ['Laravel Advanced' => 'Chandra', 'Laravel Basics' => 'Bina'],
+            collect($response->json('courses'))->pluck('user.name', 'name')->sortKeys()->all(),
+        );
+    }
+
+    public function test_search_without_a_term_returns_all_of_the_users_courses(): void
+    {
+        $user = User::factory()->create();
+        Course::factory()->for($user)->count(3)->create();
+        Course::factory()->create();
+
+        $response = $this->actingAs($user)->getJson(route('courses.search', ['search' => '']));
+
+        $response->assertOk()->assertJsonCount(3, 'courses');
+    }
+
+    public function test_search_returns_an_empty_list_when_nothing_matches(): void
+    {
+        $user = User::factory()->create();
+        Course::factory()->for($user)->create(['name' => 'Laravel Basics']);
+
+        $response = $this->actingAs($user)->getJson(route('courses.search', ['search' => 'python']));
+
+        $response->assertOk()->assertExactJson(['courses' => []]);
+    }
+
+    public function test_guest_fetch_search_gets_401_instead_of_course_data(): void
+    {
+        Course::factory()->create(['name' => 'Laravel Basics']);
+
+        $response = $this->getJson(route('courses.search', ['search' => 'laravel']));
+
+        $response->assertUnauthorized()->assertJsonMissingPath('courses');
+    }
+
     public function test_create_page_checks_active_box_by_default(): void
     {
         $this->actingAs(User::factory()->create());
@@ -288,6 +360,7 @@ class CourseControllerTest extends TestCase
     {
         return [
             'list' => ['/courses'],
+            'search' => ['/courses/search?search=laravel'],
             'create form' => ['/courses/create'],
             'details' => ['/courses/1'],
             'edit form' => ['/courses/1/edit'],

@@ -4,16 +4,52 @@ namespace App\Http\Controllers;
 
 use App\Models\Student;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class StudentController extends Controller
 {
+    private const int STUDENTS_PER_PAGE = 10;
+
+    /**
+     * Return only the page; the students are loaded afterwards by data() using Fetch.
+     */
     public function index(): View
     {
-        return view('student.list', [
-            'students' => Student::all(),
+        return view('student.list');
+    }
+
+    /**
+     * Return one page of students, filtered by the optional search term, as JSON.
+     */
+    public function data(Request $request): JsonResponse
+    {
+        $search = $request->string('search')->trim()->toString();
+
+        $query = Student::query()->when(
+            $search !== '',
+            fn (Builder $builder) => $builder->where(fn (Builder $condition) => $condition
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")),
+        );
+
+        // e.g. 47 students / 10 per page = 5 pages. An empty result still counts as one page.
+        $lastPage = max(1, (int) ceil($query->count() / self::STUDENTS_PER_PAGE));
+        $page = min(max(1, $request->integer('page', 1)), $lastPage);
+
+        $students = $query
+            ->orderBy('id')
+            ->skip(($page - 1) * self::STUDENTS_PER_PAGE)
+            ->take(self::STUDENTS_PER_PAGE)
+            ->get(['id', 'name', 'email', 'phone']);
+
+        return response()->json([
+            'students' => $students,
+            'current_page' => $page,
+            'last_page' => $lastPage,
         ]);
     }
 

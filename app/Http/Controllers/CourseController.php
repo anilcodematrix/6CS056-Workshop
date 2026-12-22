@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Course;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -19,6 +21,26 @@ class CourseController extends Controller
             : $request->user()->courses()->latest()->get();
 
         return view('course.list', ['courses' => $courses]);
+    }
+
+    /**
+     * Return the courses whose name contains the search term, as JSON.
+     */
+    public function search(Request $request): JsonResponse
+    {
+        $search = $request->string('search')->trim()->toString();
+
+        // Same rule as index(): admin searches every course, a regular user only their own.
+        $query = $request->user()->isAdmin()
+            ? Course::with('user')
+            : $request->user()->courses();
+
+        $courses = $query
+            ->when($search !== '', fn (Builder $builder) => $builder->where('name', 'like', "%{$search}%"))
+            ->latest()
+            ->get();
+
+        return response()->json(['courses' => $courses]);
     }
 
     public function create(): View

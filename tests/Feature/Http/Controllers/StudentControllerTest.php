@@ -6,14 +6,16 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class StudentControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_index_renders_students_inside_shared_layout_with_students_link_active(): void
+    public function test_index_renders_empty_table_inside_shared_layout_with_students_link_active(): void
     {
         $this->actingAs(User::factory()->create());
         Student::factory()->create(['name' => 'Asha Rai']);
@@ -24,10 +26,153 @@ class StudentControllerTest extends TestCase
             ->assertSee('<title>Students | Training Institute</title>', false)
             ->assertSee('<nav class="navbar">', false)
             ->assertSee('<footer class="footer">', false)
-            ->assertSee('Asha Rai')
-            ->assertSee('name="_method" value="DELETE"', false);
+            ->assertSee('<input type="search" id="student-search"', false)
+            ->assertSee('<button type="button" id="student-previous" class="btn" disabled>', false)
+            ->assertSee('<button type="button" id="student-next" class="btn">', false)
+            ->assertDontSee('Asha Rai');
+        $this->assertMatchesRegularExpression('#<tbody id="student-table-body">\s*</tbody>#', $response->getContent());
         $this->assertMatchesRegularExpression('#/students"\s+class="active"#', $response->getContent());
         $this->assertMatchesRegularExpression('#/courses"\s+class=""#', $response->getContent());
+    }
+
+    public function test_index_does_not_query_the_students_table(): void
+    {
+        $this->actingAs(User::factory()->create());
+        Student::factory()->count(3)->create();
+        DB::enableQueryLog();
+
+        $response = $this->get(route('students.index'));
+
+        $response->assertOk();
+        $this->assertStringNotContainsString(
+            '"students"',
+            collect(DB::getQueryLog())->pluck('query')->implode("\n"),
+        );
+    }
+
+    public function test_data_returns_first_page_of_ten_students_with_pagination_info(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $students = Student::factory()->count(25)->create();
+
+        $response = $this->getJson(route('students.data', ['page' => 1]));
+
+        $response->assertOk()
+            ->assertJsonPath('students.*.id', $students->take(10)->pluck('id')->all())
+            ->assertJsonPath('current_page', 1)
+            ->assertJsonPath('last_page', 3);
+    }
+
+    public function test_data_returns_the_requested_page(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $students = Student::factory()->count(25)->create();
+
+        $response = $this->getJson(route('students.data', ['page' => 3]));
+
+        $response->assertOk()
+            ->assertJsonPath('students.*.id', $students->slice(20)->pluck('id')->values()->all())
+            ->assertJsonPath('current_page', 3)
+            ->assertJsonPath('last_page', 3);
+    }
+
+    #[TestWith([10, 1])]
+    #[TestWith([11, 2])]
+    #[TestWith([47, 5])]
+    public function test_data_calculates_last_page_from_total_students(int $total, int $expectedLastPage): void
+    {
+        $this->actingAs(User::factory()->create());
+        Student::factory()->count($total)->create();
+
+        $response = $this->getJson(route('students.data'));
+
+        $response->assertOk()->assertJsonPath('last_page', $expectedLastPage);
+    }
+
+    public function test_data_returns_only_list_columns_for_each_student(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $student = Student::factory()->create([
+            'name' => 'Asha Rai',
+            'email' => 'asha@example.com',
+            'phone' => '9800000000',
+        ]);
+
+        $response = $this->getJson(route('students.data'));
+
+        $response->assertOk()->assertJsonPath('students.0', [
+            'id' => $student->id,
+            'name' => 'Asha Rai',
+            'email' => 'asha@example.com',
+            'phone' => '9800000000',
+        ]);
+    }
+
+    public function test_data_search_matches_name_or_email(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $byName = Student::factory()->create(['name' => 'John Smith', 'email' => 'smith@example.com']);
+        $byEmail = Student::factory()->create(['name' => 'Asha Rai', 'email' => 'john.rai@example.com']);
+        Student::factory()->create(['name' => 'Bina Shrestha', 'email' => 'bina@example.com']);
+
+        $response = $this->getJson(route('students.data', ['search' => 'john']));
+
+        $response->assertOk()
+            ->assertJsonPath('students.*.id', [$byName->id, $byEmail->id])
+            ->assertJsonPath('last_page', 1);
+    }
+
+    public function test_data_paginates_search_results(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $johns = Student::factory()->count(12)->sequence(fn ($sequence) => ['name' => "John {$sequence->index}"])->create();
+        Student::factory()->count(5)->sequence(fn ($sequence) => [
+            'name' => 'Bina Shrestha',
+            'email' => "bina{$sequence->index}@example.com",
+        ])->create();
+
+        $response = $this->getJson(route('students.data', ['search' => 'john', 'page' => 2]));
+
+        $response->assertOk()
+            ->assertJsonPath('students.*.id', $johns->slice(10)->pluck('id')->values()->all())
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('last_page', 2);
+    }
+
+    public function test_data_returns_empty_list_and_single_page_when_nothing_matches(): void
+    {
+        $this->actingAs(User::factory()->create());
+        Student::factory()->create(['name' => 'Asha Rai', 'email' => 'asha@example.com']);
+
+        $response = $this->getJson(route('students.data', ['search' => 'zzz']));
+
+        $response->assertOk()->assertExactJson([
+            'students' => [],
+            'current_page' => 1,
+            'last_page' => 1,
+        ]);
+    }
+
+    #[TestWith(['0', 1])]
+    #[TestWith(['99', 2])]
+    #[TestWith(['abc', 1])]
+    public function test_data_keeps_out_of_range_page_within_existing_pages(string $requestedPage, int $expectedPage): void
+    {
+        $this->actingAs(User::factory()->create());
+        Student::factory()->count(15)->create();
+
+        $response = $this->getJson(route('students.data', ['page' => $requestedPage]));
+
+        $response->assertOk()->assertJsonPath('current_page', $expectedPage);
+    }
+
+    public function test_guest_fetch_for_student_data_gets_401(): void
+    {
+        Student::factory()->create();
+
+        $response = $this->getJson(route('students.data'));
+
+        $response->assertUnauthorized()->assertJsonMissingPath('students');
     }
 
     public function test_navbar_shows_logout_form_instead_of_login_links_when_logged_in(): void
@@ -45,15 +190,6 @@ class StudentControllerTest extends TestCase
             '#<form action="[^"]*/logout" method="POST"#',
             $response->getContent(),
         );
-    }
-
-    public function test_index_shows_empty_message_when_no_students_exist(): void
-    {
-        $this->actingAs(User::factory()->create());
-
-        $response = $this->get(route('students.index'));
-
-        $response->assertOk()->assertSee('No students found.');
     }
 
     public function test_layout_renders_flashed_success_message(): void
@@ -225,6 +361,7 @@ class StudentControllerTest extends TestCase
     {
         return [
             'list' => ['/students'],
+            'data' => ['/students/data?page=1'],
             'create form' => ['/students/create'],
             'details' => ['/students/1'],
             'edit form' => ['/students/1/edit'],
